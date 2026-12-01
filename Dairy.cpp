@@ -2,1163 +2,685 @@
 #include <string>
 #include <fstream>
 #include <iomanip>
+#include <vector>
 #include <limits>
 #include <cmath>
-#include <cctype>
 using namespace std;
 
-const int MAX_FARMERS = 100;
-const int MAX_COLLECTIONS = 1000;
+const string FARMER_FILE = "DairyFarmers.dat";
+const string COLLECTION_FILE = "MilkCollections.dat";
 
-const char FARMER_FILE[] = "DairyFarmers.dat";
-const char COLLECTION_FILE[] = "MilkCollections.dat";
-
-// Fixed-size records are used for binary file storage.
-// std::string objects are not written directly to binary files.
+// Binary file structures (same layout as Phase 2)
 struct FarmerRecord
 {
-    int farmerID;
-    char name[100];
-    char contact[20];
-    double totalMilk;
-    double totalPayment;
-    int totalDeliveries;
+    int id;
+    char name[100], contact[20];
+    double milk, payment;
+    int deliveries;
 };
 
 struct CollectionRecord
 {
-    int collectionID;
-    int farmerID;
-    char milkType[12];
-    char date[11];
-    char shift[10];
-    double quantity;
-    double fatPercentage;
-    double ratePerLitre;
-    double totalPayment;
+    int collectionID, farmerID;
+    char type[12], date[11], shift[10];
+    double quantity, fat, rate, payment;
 };
 
 
-// ======================================================
-// CLASS 1: DAIRY ACCOUNT
-// Stores farmer details and cumulative delivery totals.
-// ======================================================
+// BASE CLASS
+class MilkCollection
+{
+protected:
+    double quantity, fat;
 
+public:
+    MilkCollection(double q, double f) : quantity(q), fat(f) {}
+
+    virtual double calculateRate() const = 0;
+    virtual string getType() const = 0;
+
+    virtual ~MilkCollection() {}
+
+    double getPayment() const
+    {
+        return quantity * calculateRate();
+    }
+};
+
+
+// DERIVED CLASS 1
+class CowCollection : public MilkCollection
+{
+public:
+    CowCollection(double q, double f) : MilkCollection(q, f) {}
+
+    double calculateRate() const override
+    {
+        if (fat < 3.25) return 30;
+        if (fat < 3.75) return 32;
+        return 35;
+    }
+
+    string getType() const override { return "Cow"; }
+};
+
+
+// DERIVED CLASS 2
+class BuffaloCollection : public MilkCollection
+{
+public:
+    BuffaloCollection(double q, double f) : MilkCollection(q, f) {}
+
+    double calculateRate() const override
+    {
+        if (fat < 6.25) return 45;
+        if (fat < 6.75) return 48;
+        return 52;
+    }
+
+    string getType() const override { return "Buffalo"; }
+};
+
+
+// FARMER ACCOUNT CLASS
 class DairyAccount
 {
 private:
-    int farmerID;
-    string name;
-    string contact;
-
-    double totalMilk;
-    double totalPayment;
-    int totalDeliveries;
+    int id;
+    string name, contact;
+    double totalMilk, totalPayment;
+    int deliveries;
 
     static int accountCount;
 
 public:
+    DairyAccount() : id(0), totalMilk(0), totalPayment(0), deliveries(0) {}
 
-    // Default constructor
-    DairyAccount()
-        : farmerID(0), name(""), contact(""),
-          totalMilk(0.0), totalPayment(0.0),
-          totalDeliveries(0)
-    {
-    }
+    DairyAccount(int i, string n, string c)
+        : id(i), name(n), contact(c),
+          totalMilk(0), totalPayment(0), deliveries(0) {}
 
-    // Parameterized constructor
-    DairyAccount(int id, string farmerName, string phone)
-        : farmerID(id), name(farmerName), contact(phone),
-          totalMilk(0.0), totalPayment(0.0),
-          totalDeliveries(0)
-    {
-    }
+    DairyAccount(const DairyAccount &a)
+        : id(a.id), name(a.name), contact(a.contact),
+          totalMilk(a.totalMilk), totalPayment(a.totalPayment),
+          deliveries(a.deliveries) {}
 
-    // Copy constructor
-    DairyAccount(const DairyAccount &other)
-        : farmerID(other.farmerID),
-          name(other.name),
-          contact(other.contact),
-          totalMilk(other.totalMilk),
-          totalPayment(other.totalPayment),
-          totalDeliveries(other.totalDeliveries)
-    {
-    }
+    ~DairyAccount() {}
 
-    // Copy assignment operator
-    DairyAccount& operator=(const DairyAccount &other)
+    // Assignment operator
+    DairyAccount& operator=(const DairyAccount &a)
     {
-        if (this != &other)
+        if (this != &a)
         {
-            farmerID = other.farmerID;
-            name = other.name;
-            contact = other.contact;
-            totalMilk = other.totalMilk;
-            totalPayment = other.totalPayment;
-            totalDeliveries = other.totalDeliveries;
+            id = a.id;
+            name = a.name;
+            contact = a.contact;
+            totalMilk = a.totalMilk;
+            totalPayment = a.totalPayment;
+            deliveries = a.deliveries;
         }
-
         return *this;
     }
 
-    // Destructor
-    ~DairyAccount()
+    // Output operator
+    friend ostream& operator<<(ostream &out, const DairyAccount &a)
     {
-        // No manual memory cleanup is required.
-        // The string class manages its own memory.
+        out << "\nFarmer ID: " << a.id
+            << "\nName: " << a.name
+            << "\nContact: " << a.contact
+            << "\nTotal Milk: " << a.totalMilk
+            << "\nTotal Payment: Rs. " << a.totalPayment
+            << "\nDeliveries: " << a.deliveries << '\n';
+
+        return out;
     }
 
-    // Inline getter using this pointer
-    inline int getFarmerID() const
+    // Input operator
+    friend istream& operator>>(istream &in, DairyAccount &a)
     {
-        return this->farmerID;
+        cout << "Enter Farmer ID: ";
+        in >> a.id;
+        cout << "Enter Farmer Name: ";
+        in >> a.name;
+        cout << "Enter Contact Number: ";
+        in >> a.contact;
+        return in;
     }
 
-    string getName() const
+    // Comparison operators
+    bool operator==(const DairyAccount &a) const
     {
-        return name;
+        return id == a.id;
     }
 
-    string getContact() const
+    bool operator<(const DairyAccount &a) const
     {
-        return contact;
+        return totalPayment < a.totalPayment;
     }
 
-    double getTotalMilk() const
+    // Additional operator: adds total milk of two farmers
+    friend double operator+(const DairyAccount &a, const DairyAccount &b)
     {
-        return totalMilk;
+        return a.totalMilk + b.totalMilk;
     }
 
-    double getTotalPayment() const
+    // Type conversion: account to total payment
+    operator double() const
     {
         return totalPayment;
     }
 
-    int getTotalDeliveries() const
+    void addDelivery(double q, double p)
     {
-        return totalDeliveries;
+        totalMilk += q;
+        totalPayment += p;
+        deliveries++;
     }
 
-    // Static member functions
-    static int getAccountCount()
+    int getID() const { return id; }
+    double getMilk() const { return totalMilk; }
+
+    static void updateCount(int n)
+    {
+        accountCount += n;
+    }
+
+    static int getCount()
     {
         return accountCount;
     }
 
-    static void registerAccount()
-    {
-        accountCount++;
-    }
-
-    // Update farmer totals after a successful delivery
-    void addDelivery(double quantity, double payment)
-    {
-        totalMilk += quantity;
-        totalPayment += payment;
-
-        totalMilk = round(totalMilk * 100) / 100;
-        totalPayment = round(totalPayment * 100) / 100;
-
-        totalDeliveries++;
-    }
-
-    // Display farmer details
-    void displayDetails() const
-    {
-        cout << fixed << setprecision(2);
-
-        cout << "\n------------------------------------------";
-        cout << "\n             FARMER DETAILS";
-        cout << "\n------------------------------------------";
-        cout << "\nFarmer ID: " << farmerID;
-        cout << "\nName: " << name;
-        cout << "\nContact: " << contact;
-        cout << "\nTotal Milk Supplied: " << totalMilk << " litres";
-        cout << "\nTotal Deliveries: " << totalDeliveries;
-        cout << "\nTotal Payment Payable: Rs. " << totalPayment;
-        cout << "\n------------------------------------------\n";
-    }
-
-    // Friend function and friend class
-    friend void displayFarmerSummary(const DairyAccount &account);
     friend class DairyCooperative;
 };
 
-
-// Definition of static data member
 int DairyAccount::accountCount = 0;
 
 
-// ======================================================
-// FRIEND FUNCTION
-// ======================================================
-
-void displayFarmerSummary(const DairyAccount &account)
-{
-    cout << fixed << setprecision(2);
-
-    cout << "\n------------- FARMER PAYMENT SUMMARY -------------";
-    cout << "\nFarmer ID: " << account.farmerID;
-    cout << "\nFarmer Name: " << account.name;
-    cout << "\nTotal Milk: " << account.totalMilk << " litres";
-    cout << "\nTotal Deliveries: " << account.totalDeliveries;
-    cout << "\nTotal Payment Payable: Rs. " << account.totalPayment;
-    cout << "\n---------------------------------------------------\n";
-}
-
-
-// ======================================================
-// CLASS 2: DAIRY COOPERATIVE
-// Manages farmer accounts and milk collection records.
-// ======================================================
-
+// MAIN COOPERATIVE CLASS
 class DairyCooperative
 {
 private:
+    vector<DairyAccount> farmers;
+    vector<CollectionRecord> collections;
+    int nextID = 1001;
 
-    DairyAccount farmers[MAX_FARMERS];
-    CollectionRecord collections[MAX_COLLECTIONS];
-
-    int farmerCount;
-    int collectionCount;
-    int nextCollectionID;
-
-    // Find a farmer using Farmer ID
-    int findFarmerIndex(int id) const
+    int findFarmer(int id) const
     {
-        for (int i = 0; i < farmerCount; i++)
-        {
-            if (farmers[i].farmerID == id)
-                return i;
-        }
+        for (int i = 0; i < farmers.size(); i++)
+            if (farmers[i].getID() == id) return i;
 
         return -1;
     }
 
-    // Copy a string safely into a fixed-size character array
-    void copyText(char destination[], const string &source, int size) const
+    void copyText(char dest[], string src, int size)
     {
         int i = 0;
-
-        while (i < size - 1 &&
-               i < static_cast<int>(source.length()))
+        while (i < size - 1 && i < src.length())
         {
-            destination[i] = source[i];
+            dest[i] = src[i];
             i++;
         }
-
-        destination[i] = '\0';
+        dest[i] = '\0';
     }
 
-    // Convert a farmer object into a binary file record
-    FarmerRecord createFarmerRecord(int index) const
+    FarmerRecord makeFarmerRecord(int i)
     {
-        FarmerRecord record{};
+        FarmerRecord r{};
+        r.id = farmers[i].id;
 
-        record.farmerID = farmers[index].farmerID;
+        copyText(r.name, farmers[i].name, 100);
+        copyText(r.contact, farmers[i].contact, 20);
 
-        copyText(record.name, farmers[index].name, 100);
-        copyText(record.contact, farmers[index].contact, 20);
+        r.milk = farmers[i].totalMilk;
+        r.payment = farmers[i].totalPayment;
+        r.deliveries = farmers[i].deliveries;
 
-        record.totalMilk = farmers[index].totalMilk;
-        record.totalPayment = farmers[index].totalPayment;
-        record.totalDeliveries = farmers[index].totalDeliveries;
-
-        return record;
+        return r;
     }
 
-    // Save or update a farmer record using seekp()
-    bool saveFarmerRecord(int index)
+    // Save farmer using seekp()
+    bool saveFarmer(int i)
     {
         fstream file(FARMER_FILE, ios::in | ios::out | ios::binary);
 
-        // Create the file if it does not exist
         if (!file)
         {
-            file.open(FARMER_FILE, ios::out | ios::binary);
-
-            if (!file)
-            {
-                cout << "\nUnable to create farmer data file!\n";
-                return false;
-            }
-
-            file.close();
+            ofstream create(FARMER_FILE, ios::binary);
+            create.close();
             file.open(FARMER_FILE, ios::in | ios::out | ios::binary);
         }
 
-        if (!file)
-        {
-            cout << "\nUnable to open farmer data file!\n";
-            return false;
-        }
+        if (!file) return false;
 
-        FarmerRecord record = createFarmerRecord(index);
+        FarmerRecord r = makeFarmerRecord(i);
 
-        file.seekp(
-            static_cast<streamoff>(index) * sizeof(FarmerRecord),
-            ios::beg
-        );
+        file.seekp(i * sizeof(FarmerRecord), ios::beg);
+        file.write((char*)&r, sizeof(r));
 
-        file.write(
-            reinterpret_cast<const char*>(&record),
-            sizeof(FarmerRecord)
-        );
-
-        bool success = file.good();
-        file.close();
-
-        return success;
+        return file.good();
     }
 
-    // Append a milk collection record to the binary file
-    bool saveCollectionRecord(const CollectionRecord &record)
+    // Rewrite all farmer records after deletion
+    void rewriteFarmers()
     {
-        ofstream file(COLLECTION_FILE, ios::binary | ios::app);
+        ofstream file(FARMER_FILE, ios::binary | ios::trunc);
 
-        if (!file)
+        for (int i = 0; i < farmers.size(); i++)
         {
-            cout << "\nUnable to open collection data file!\n";
-            return false;
+            FarmerRecord r = makeFarmerRecord(i);
+            file.write((char*)&r, sizeof(r));
         }
-
-        file.write(
-            reinterpret_cast<const char*>(&record),
-            sizeof(CollectionRecord)
-        );
-
-        bool success = file.good();
-        file.close();
-
-        return success;
     }
 
-    // Load farmer records when the program starts
-    void loadFarmers()
+    void rewriteCollections()
     {
-        ifstream file(FARMER_FILE, ios::binary);
+        ofstream file(COLLECTION_FILE, ios::binary | ios::trunc);
 
-        if (!file)
-            return;
-
-        FarmerRecord record{};
-
-        while (farmerCount < MAX_FARMERS &&
-               file.read(
-                   reinterpret_cast<char*>(&record),
-                   sizeof(FarmerRecord)
-               ))
-        {
-            record.name[99] = '\0';
-            record.contact[19] = '\0';
-
-            farmers[farmerCount] =
-                DairyAccount(
-                    record.farmerID,
-                    string(record.name),
-                    string(record.contact)
-                );
-
-            farmers[farmerCount].totalMilk = record.totalMilk;
-            farmers[farmerCount].totalPayment = record.totalPayment;
-            farmers[farmerCount].totalDeliveries = record.totalDeliveries;
-
-            farmerCount++;
-            DairyAccount::registerAccount();
-        }
-
-        file.close();
+        for (auto &r : collections)
+            file.write((char*)&r, sizeof(r));
     }
 
-    // Load collection records when the program starts
-    void loadCollections()
+    void loadData()
     {
-        ifstream file(COLLECTION_FILE, ios::binary);
+        ifstream f(FARMER_FILE, ios::binary);
+        FarmerRecord r;
 
-        if (!file)
-            return;
-
-        CollectionRecord record{};
-
-        while (collectionCount < MAX_COLLECTIONS &&
-               file.read(
-                   reinterpret_cast<char*>(&record),
-                   sizeof(CollectionRecord)
-               ))
+        while (f.read((char*)&r, sizeof(r)))
         {
-            record.milkType[11] = '\0';
-            record.date[10] = '\0';
-            record.shift[9] = '\0';
+            r.name[99] = '\0';
+            r.contact[19] = '\0';
 
-            collections[collectionCount] = record;
+            DairyAccount a(r.id, r.name, r.contact);
+            a.totalMilk = r.milk;
+            a.totalPayment = r.payment;
+            a.deliveries = r.deliveries;
 
-            if (record.collectionID >= nextCollectionID)
-                nextCollectionID = record.collectionID + 1;
-
-            collectionCount++;
+            farmers.push_back(a);
+            DairyAccount::updateCount(1);
         }
 
-        file.close();
-    }
+        f.close();
 
-    // Read and validate a positive decimal value
-    bool readPositiveAmount(double &amount, const string &message)
-    {
-        cout << message;
+        ifstream c(COLLECTION_FILE, ios::binary);
+        CollectionRecord cr;
 
-        if (!(cin >> amount))
+        while (c.read((char*)&cr, sizeof(cr)))
         {
-            cout << "\nInvalid numeric input!\n";
-
-            cin.clear();
-            cin.ignore(numeric_limits<streamsize>::max(), '\n');
-
-            return false;
+            collections.push_back(cr);
+            if (cr.collectionID >= nextID)
+                nextID = cr.collectionID + 1;
         }
-
-        if (!isfinite(amount) || amount <= 0)
-        {
-            cout << "\nValue must be a positive number.\n";
-            return false;
-        }
-
-        amount = round(amount * 100) / 100;
-
-        return true;
-    }
-
-    // Read and validate Farmer ID
-    bool readFarmerID(int &id)
-    {
-        cout << "Enter Farmer ID: ";
-
-        if (!(cin >> id))
-        {
-            cout << "\nInvalid Farmer ID!\n";
-
-            cin.clear();
-            cin.ignore(numeric_limits<streamsize>::max(), '\n');
-
-            return false;
-        }
-
-        if (id <= 0)
-        {
-            cout << "\nFarmer ID must be positive.\n";
-            return false;
-        }
-
-        return true;
-    }
-
-    // Validate date in YYYY-MM-DD format and basic ranges
-    bool validDate(const string &date) const
-    {
-        if (date.length() != 10 ||
-            date[4] != '-' ||
-            date[7] != '-')
-        {
-            return false;
-        }
-
-        for (int i = 0; i < 10; i++)
-        {
-            if (i == 4 || i == 7)
-                continue;
-
-            if (!isdigit(static_cast<unsigned char>(date[i])))
-                return false;
-        }
-
-        int month = stoi(date.substr(5, 2));
-        int day = stoi(date.substr(8, 2));
-
-        return month >= 1 && month <= 12 &&
-               day >= 1 && day <= 31;
-    }
-
-    // Calculate the rate based on milk type and fat percentage
-    double calculateRate(const string &type, double fat) const
-    {
-        if (type == "Cow")
-        {
-            if (fat < 3.25)
-                return 30.0;
-            else if (fat < 3.75)
-                return 32.0;
-            else
-                return 35.0;
-        }
-
-        if (fat < 6.25)
-            return 45.0;
-        else if (fat < 6.75)
-            return 48.0;
-        else
-            return 52.0;
-    }
-
-    // Display one collection record
-    void displayCollectionRecord(const CollectionRecord &record) const
-    {
-        cout << fixed << setprecision(2);
-
-        cout << left
-             << setw(10) << record.collectionID
-             << setw(11) << record.farmerID
-             << setw(11) << record.milkType
-             << setw(11) << record.quantity
-             << setw(9) << record.fatPercentage
-             << setw(9) << record.ratePerLitre
-             << setw(13) << record.totalPayment
-             << setw(13) << record.date
-             << setw(10) << record.shift
-             << '\n';
-    }
-
-    // Display collection table headings
-    void displayCollectionHeading() const
-    {
-        cout << left
-             << setw(10) << "Coll.ID"
-             << setw(11) << "Farmer ID"
-             << setw(11) << "Type"
-             << setw(11) << "Litres"
-             << setw(9) << "Fat%"
-             << setw(9) << "Rate"
-             << setw(13) << "Payment"
-             << setw(13) << "Date"
-             << setw(10) << "Shift"
-             << '\n';
-
-        cout << string(97, '-') << '\n';
     }
 
 public:
 
-    // DairyCooperative constructor
     DairyCooperative()
-        : farmerCount(0),
-          collectionCount(0),
-          nextCollectionID(1001)
     {
-        loadFarmers();
-        loadCollections();
+        loadData();
     }
 
-    // Register a new farmer
+    // REGISTER FARMER
     void addFarmer()
     {
-        if (farmerCount >= MAX_FARMERS)
+        DairyAccount a;
+        cin >> a;
+
+        if (a.id <= 0 || a.name.empty() || a.contact.length() != 10)
         {
-            cout << "\nMaximum farmer limit reached!\n";
+            cout << "\nInvalid farmer details!\n";
             return;
         }
 
-        int id;
-
-        if (!readFarmerID(id))
-            return;
-
-        if (findFarmerIndex(id) != -1)
+        for (auto &f : farmers)
         {
-            cout << "\nFarmer ID already exists!\n";
-            return;
-        }
-
-        cin.ignore(numeric_limits<streamsize>::max(), '\n');
-
-        string farmerName;
-        string contact;
-
-        cout << "Enter Farmer Name: ";
-        getline(cin, farmerName);
-
-        if (farmerName.empty() || farmerName.length() > 99)
-        {
-            cout << "\nName must contain 1 to 99 characters.\n";
-            return;
-        }
-
-        bool validName = false;
-
-        for (char ch : farmerName)
-        {
-            if (!isspace(static_cast<unsigned char>(ch)))
+            if (f == a)
             {
-                validName = true;
-                break;
-            }
-        }
-
-        if (!validName)
-        {
-            cout << "\nName cannot contain only spaces.\n";
-            return;
-        }
-
-        cout << "Enter 10-digit Contact Number: ";
-        getline(cin, contact);
-
-        if (contact.length() != 10)
-        {
-            cout << "\nContact number must contain exactly 10 digits.\n";
-            return;
-        }
-
-        for (char ch : contact)
-        {
-            if (!isdigit(static_cast<unsigned char>(ch)))
-            {
-                cout << "\nContact number must contain digits only.\n";
+                cout << "\nFarmer ID already exists!\n";
                 return;
             }
         }
 
-        farmers[farmerCount] = DairyAccount(id, farmerName, contact);
+        farmers.push_back(a);
 
-        if (saveFarmerRecord(farmerCount))
+        if (saveFarmer(farmers.size() - 1))
         {
-            farmerCount++;
-            DairyAccount::registerAccount();
-
+            DairyAccount::updateCount(1);
             cout << "\nFarmer registered successfully!\n";
         }
         else
         {
-            cout << "\nFarmer registration failed because the record "
-                 << "could not be saved.\n";
+            farmers.pop_back();
+            cout << "\nRegistration failed!\n";
         }
     }
 
-    // View an individual farmer account and saved file record
+    // VIEW FARMER
     void viewFarmer()
     {
         int id;
+        cout << "Enter Farmer ID: ";
+        cin >> id;
 
-        if (!readFarmerID(id))
-            return;
+        int i = findFarmer(id);
 
-        int index = findFarmerIndex(id);
-
-        if (index == -1)
+        if (i == -1)
         {
             cout << "\nFarmer not found!\n";
             return;
         }
 
-        // Pointer to object
-        DairyAccount *ptr = &farmers[index];
+        cout << farmers[i];
 
-        ptr->displayDetails();
+        cout << "\nDelivery History:\n";
 
-        // Friend function
-        displayFarmerSummary(*ptr);
-
-        // Read the selected farmer record directly using seekg()
-        ifstream file(FARMER_FILE, ios::binary);
-
-        if (!file)
+        for (auto &r : collections)
         {
-            cout << "\nUnable to open farmer data file!\n";
-            return;
-        }
-
-        FarmerRecord record{};
-
-        file.seekg(
-            static_cast<streamoff>(index) * sizeof(FarmerRecord),
-            ios::beg
-        );
-
-        if (file.read(
-                reinterpret_cast<char*>(&record),
-                sizeof(FarmerRecord)
-            ))
-        {
-            record.name[99] = '\0';
-            record.contact[19] = '\0';
-
-            cout << "\n------ SAVED FARMER RECORD (seekg) ------";
-            cout << "\nFarmer ID: " << record.farmerID;
-            cout << "\nName: " << record.name;
-            cout << "\nContact: " << record.contact;
-            cout << "\nTotal Milk: " << record.totalMilk;
-            cout << "\nTotal Payment: Rs. " << record.totalPayment;
-            cout << "\n-----------------------------------------\n";
-        }
-        else
-        {
-            cout << "\nUnable to read the saved farmer record!\n";
-        }
-
-        file.close();
-
-        cout << "\n----------- MILK DELIVERY HISTORY -----------\n";
-        displayCollectionHeading();
-
-        bool found = false;
-
-        for (int i = 0; i < collectionCount; i++)
-        {
-            if (collections[i].farmerID == id)
+            if (r.farmerID == id)
             {
-                displayCollectionRecord(collections[i]);
-                found = true;
+                cout << "\nCollection ID: " << r.collectionID
+                     << "\nMilk Type: " << r.type
+                     << "\nQuantity: " << r.quantity
+                     << "\nPayment: Rs. " << r.payment << '\n';
             }
         }
-
-        if (!found)
-            cout << "No milk deliveries recorded for this farmer.\n";
     }
 
-    // Update farmer name and contact using seekp()
+    // UPDATE FARMER WITH CONFIRMATION
     void updateFarmer()
     {
         int id;
+        cout << "Enter Farmer ID: ";
+        cin >> id;
 
-        if (!readFarmerID(id))
-            return;
+        int i = findFarmer(id);
 
-        int index = findFarmerIndex(id);
-
-        if (index == -1)
+        if (i == -1)
         {
             cout << "\nFarmer not found!\n";
             return;
         }
 
-        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        string name, contact;
 
-        string newName;
-        string newContact;
+        cout << "Enter New Name: ";
+        cin >> name;
+        cout << "Enter New Contact: ";
+        cin >> contact;
 
-        cout << "Enter Updated Farmer Name: ";
-        getline(cin, newName);
-
-        if (newName.empty() || newName.length() > 99)
+        if (contact.length() != 10)
         {
-            cout << "\nName must contain 1 to 99 characters.\n";
+            cout << "\nInvalid contact number!\n";
             return;
         }
 
-        bool validName = false;
+        char confirm;
+        cout << "Confirm update? (Y/N): ";
+        cin >> confirm;
 
-        for (char ch : newName)
+        if (confirm != 'Y' && confirm != 'y')
         {
-            if (!isspace(static_cast<unsigned char>(ch)))
-            {
-                validName = true;
-                break;
-            }
-        }
-
-        if (!validName)
-        {
-            cout << "\nName cannot contain only spaces.\n";
+            cout << "\nUpdate cancelled!\n";
             return;
         }
 
-        cout << "Enter Updated 10-digit Contact Number: ";
-        getline(cin, newContact);
+        string oldName = farmers[i].name;
+        string oldContact = farmers[i].contact;
 
-        if (newContact.length() != 10)
+        farmers[i].name = name;
+        farmers[i].contact = contact;
+
+        if (saveFarmer(i))
+            cout << "\nFarmer updated successfully!\n";
+        else
         {
-            cout << "\nContact number must contain exactly 10 digits.\n";
+            farmers[i].name = oldName;
+            farmers[i].contact = oldContact;
+            cout << "\nUpdate failed. Old details restored!\n";
+        }
+    }
+
+    // DELETE FARMER WITH CONFIRMATION
+    void deleteFarmer()
+    {
+        int id;
+        cout << "Enter Farmer ID to delete: ";
+        cin >> id;
+
+        int i = findFarmer(id);
+
+        if (i == -1)
+        {
+            cout << "\nFarmer not found!\n";
             return;
         }
 
-        for (char ch : newContact)
+        char confirm;
+        cout << "This will also delete the farmer's collection history.\n";
+        cout << "Are you sure? (Y/N): ";
+        cin >> confirm;
+
+        if (confirm != 'Y' && confirm != 'y')
         {
-            if (!isdigit(static_cast<unsigned char>(ch)))
-            {
-                cout << "\nContact number must contain digits only.\n";
-                return;
-            }
+            cout << "\nDeletion cancelled!\n";
+            return;
         }
 
-        // Keep the old details in case saving fails.
-        DairyAccount oldAccount(farmers[index]);
+        farmers.erase(farmers.begin() + i);
 
-        farmers[index].name = newName;
-        farmers[index].contact = newContact;
-
-        // saveFarmerRecord() uses seekp() to overwrite this fixed-size record.
-        if (saveFarmerRecord(index))
+        for (int j = 0; j < collections.size();)
         {
-            cout << "\nFarmer details updated successfully!\n";
+            if (collections[j].farmerID == id)
+                collections.erase(collections.begin() + j);
+            else
+                j++;
+        }
+
+        DairyAccount::updateCount(-1);
+
+        rewriteFarmers();
+        rewriteCollections();
+
+        cout << "\nFarmer and associated collection records deleted!\n";
+    }
+
+    // RECORD MILK COLLECTION
+    void addCollection()
+    {
+        int id, choice;
+        double q, fat;
+
+        cout << "Enter Farmer ID: ";
+        cin >> id;
+
+        int i = findFarmer(id);
+
+        if (i == -1)
+        {
+            cout << "\nFarmer not found!\n";
+            return;
+        }
+
+        cout << "1. Cow Milk\n2. Buffalo Milk\nChoice: ";
+        cin >> choice;
+
+        cout << "Enter Quantity: ";
+        cin >> q;
+
+        cout << "Enter Fat Percentage: ";
+        cin >> fat;
+
+        if (q <= 0 || fat <= 0 || fat > 15 ||
+            (choice != 1 && choice != 2))
+        {
+            cout << "\nInvalid collection details!\n";
+            return;
+        }
+
+        // Dynamic memory and runtime polymorphism
+        MilkCollection *milk;
+
+        if (choice == 1)
+            milk = new CowCollection(q, fat);
+        else
+            milk = new BuffaloCollection(q, fat);
+
+        double rate = milk->calculateRate();
+        double payment = milk->getPayment();
+        string type = milk->getType();
+
+        CollectionRecord r{};
+        r.collectionID = nextID;
+        r.farmerID = id;
+
+        copyText(r.type, type, 12);
+
+        cout << "Enter Date (YYYY-MM-DD): ";
+        cin >> r.date;
+
+        cout << "Enter Shift (Morning/Evening): ";
+        cin >> r.shift;
+
+        r.quantity = q;
+        r.fat = fat;
+        r.rate = rate;
+        r.payment = payment;
+
+        ofstream file(COLLECTION_FILE, ios::binary | ios::app);
+
+        if (!file)
+        {
+            delete milk;
+            cout << "\nUnable to save collection!\n";
+            return;
+        }
+
+        file.write((char*)&r, sizeof(r));
+        file.close();
+
+        collections.push_back(r);
+
+        DairyAccount old = farmers[i];
+        farmers[i].addDelivery(q, payment);
+
+        if (saveFarmer(i))
+        {
+            nextID++;
+
+            cout << fixed << setprecision(2);
+            cout << "\nMilk collection recorded successfully!";
+            cout << "\nMilk Type: " << type;
+            cout << "\nRate per Litre: Rs. " << rate;
+            cout << "\nTotal Payment: Rs. " << payment << '\n';
         }
         else
         {
-            farmers[index] = oldAccount;
-            cout << "\nUpdate failed. Previous details restored.\n";
+            farmers[i] = old;
+            collections.pop_back();
+            rewriteCollections();
+            cout << "\nUnable to update farmer account!\n";
         }
+
+        delete milk;
     }
 
-    // Display all registered farmers
-    void displayAllFarmers() const
+    // DISPLAY ALL FARMERS
+    void displayFarmers()
     {
-        if (farmerCount == 0)
+        if (farmers.empty())
         {
-            cout << "\nNo farmer records available!\n";
+            cout << "\nNo farmers available!\n";
             return;
         }
 
-        for (int i = 0; i < farmerCount; i++)
-            farmers[i].displayDetails();
+        for (auto &f : farmers)
+            cout << f;
 
-        cout << "\nTotal Registered Farmers: "
-             << DairyAccount::getAccountCount() << '\n';
+        cout << "\nTotal Farmers: " << DairyAccount::getCount();
     }
 
-    // Record a new milk delivery
-    void addMilkCollection()
+    // DISPLAY ALL COLLECTIONS
+    void displayCollections()
     {
-        if (collectionCount >= MAX_COLLECTIONS)
+        for (auto &r : collections)
         {
-            cout << "\nMaximum collection record limit reached!\n";
-            return;
+            cout << "\nCollection ID: " << r.collectionID
+                 << "\nFarmer ID: " << r.farmerID
+                 << "\nMilk Type: " << r.type
+                 << "\nQuantity: " << r.quantity
+                 << "\nFat: " << r.fat
+                 << "\nRate: " << r.rate
+                 << "\nPayment: Rs. " << r.payment
+                 << "\nDate: " << r.date
+                 << "\nShift: " << r.shift << '\n';
         }
-
-        int farmerID;
-
-        if (!readFarmerID(farmerID))
-            return;
-
-        int index = findFarmerIndex(farmerID);
-
-        if (index == -1)
-        {
-            cout << "\nFarmer not found. Register the farmer first.\n";
-            return;
-        }
-
-        cout << "\nFarmer Name: " << farmers[index].name << '\n';
-
-        cout << "\n1. Cow Milk";
-        cout << "\n2. Buffalo Milk";
-        cout << "\nSelect Milk Type: ";
-
-        int typeChoice;
-
-        if (!(cin >> typeChoice) ||
-            (typeChoice != 1 && typeChoice != 2))
-        {
-            cout << "\nInvalid milk type selection.\n";
-
-            cin.clear();
-            cin.ignore(numeric_limits<streamsize>::max(), '\n');
-
-            return;
-        }
-
-        string type = (typeChoice == 1) ? "Cow" : "Buffalo";
-
-        double quantity;
-
-        if (!readPositiveAmount(quantity, "Enter Quantity (litres): "))
-            return;
-
-        double fat;
-
-        cout << "Enter Fat Percentage: ";
-
-        if (!(cin >> fat) || !isfinite(fat) || fat <= 0 || fat > 15)
-        {
-            cout << "\nFat percentage must be greater than 0 and at most 15.\n";
-
-            cin.clear();
-            cin.ignore(numeric_limits<streamsize>::max(), '\n');
-
-            return;
-        }
-
-        cout << "\n1. Morning";
-        cout << "\n2. Evening";
-        cout << "\nSelect Collection Shift: ";
-
-        int shiftChoice;
-
-        if (!(cin >> shiftChoice) ||
-            (shiftChoice != 1 && shiftChoice != 2))
-        {
-            cout << "\nInvalid shift selection.\n";
-
-            cin.clear();
-            cin.ignore(numeric_limits<streamsize>::max(), '\n');
-
-            return;
-        }
-
-        string shift = (shiftChoice == 1) ? "Morning" : "Evening";
-
-        string date;
-
-        cout << "Enter Date (YYYY-MM-DD): ";
-        cin >> date;
-
-        if (!validDate(date))
-        {
-            cout << "\nInvalid date format or basic date values.\n";
-            return;
-        }
-
-        double rate = calculateRate(type, fat);
-        double payment = round(quantity * rate * 100) / 100;
-
-        CollectionRecord record{};
-
-        record.collectionID = nextCollectionID;
-        record.farmerID = farmerID;
-
-        copyText(record.milkType, type, 12);
-        copyText(record.date, date, 11);
-        copyText(record.shift, shift, 10);
-
-        record.quantity = quantity;
-        record.fatPercentage = fat;
-        record.ratePerLitre = rate;
-        record.totalPayment = payment;
-
-        // Keep a copy so the in-memory account can be restored
-        // if saving the collection record fails.
-        DairyAccount oldAccount(farmers[index]);
-
-        // Save the collection first.
-        if (!saveCollectionRecord(record))
-        {
-            cout << "\nCollection could not be saved. No account totals changed.\n";
-            return;
-        }
-
-        // Update the farmer's cumulative totals.
-        farmers[index].addDelivery(quantity, payment);
-
-        if (!saveFarmerRecord(index))
-        {
-            // Restore the in-memory values if the farmer file update fails.
-            farmers[index] = oldAccount;
-
-            cout << "\nThe collection record was appended, but the farmer "
-                 << "summary could not be updated.\n";
-            cout << "Check the data files before recording another delivery.\n";
-            return;
-        }
-
-        collections[collectionCount] = record;
-
-        collectionCount++;
-        nextCollectionID++;
-
-        cout << fixed << setprecision(2);
-
-        cout << "\n========== MILK COLLECTION RECEIPT ==========";
-        cout << "\nCollection ID: " << record.collectionID;
-        cout << "\nFarmer Name: " << farmers[index].name;
-        cout << "\nMilk Type: " << type;
-        cout << "\nQuantity: " << quantity << " litres";
-        cout << "\nFat Percentage: " << fat << "%";
-        cout << "\nRate per Litre: Rs. " << rate;
-        cout << "\nTotal Payment: Rs. " << payment;
-        cout << "\nDate: " << date;
-        cout << "\nShift: " << shift;
-        cout << "\n==============================================\n";
     }
 
-    // Display all milk collection records
-    void displayAllCollections() const
+    // COOPERATIVE SUMMARY
+    void summary()
+{
+    double totalMilk = 0, totalPayment = 0;
+
+    for (auto &f : farmers)
     {
-        if (collectionCount == 0)
-        {
-            cout << "\nNo milk collection records available!\n";
-            return;
-        }
-
-        cout << "\n---------------- ALL MILK COLLECTIONS ----------------\n";
-
-        displayCollectionHeading();
-
-        for (int i = 0; i < collectionCount; i++)
-            displayCollectionRecord(collections[i]);
+        totalMilk += f.getMilk();
+        totalPayment += static_cast<double>(f);
     }
 
-    // Display farmer-wise payment summaries
-    void farmerPaymentSummary() const
-    {
-        if (farmerCount == 0)
-        {
-            cout << "\nNo farmer records available!\n";
-            return;
-        }
+    cout << fixed << setprecision(2);
+    cout << "\nTotal Farmers: " << farmers.size();
+    cout << "\nTotal Milk: " << totalMilk << " litres";
+    cout << "\nTotal Payment: Rs. " << totalPayment << '\n';
+}
 
-        cout << "\n--------------- FARMER PAYMENT SUMMARIES ---------------\n";
-
-        for (int i = 0; i < farmerCount; i++)
-            displayFarmerSummary(farmers[i]);
-    }
-
-    // Display daily collection summary
-    void dailyCollectionSummary()
-    {
-        string date;
-
-        cout << "Enter Date (YYYY-MM-DD): ";
-        cin >> date;
-
-        if (!validDate(date))
-        {
-            cout << "\nInvalid date format or basic date values.\n";
-            return;
-        }
-
-        double cowMilk = 0.0;
-        double buffaloMilk = 0.0;
-        double totalPayment = 0.0;
-
-        int deliveries = 0;
-
-        for (int i = 0; i < collectionCount; i++)
-        {
-            if (date == collections[i].date)
-            {
-                if (string(collections[i].milkType) == "Cow")
-                    cowMilk += collections[i].quantity;
-                else
-                    buffaloMilk += collections[i].quantity;
-
-                totalPayment += collections[i].totalPayment;
-                deliveries++;
-            }
-        }
-
-        cout << fixed << setprecision(2);
-
-        cout << "\n------------- DAILY COLLECTION SUMMARY -------------";
-        cout << "\nDate: " << date;
-        cout << "\nTotal Deliveries: " << deliveries;
-        cout << "\nCow Milk: " << cowMilk << " litres";
-        cout << "\nBuffalo Milk: " << buffaloMilk << " litres";
-        cout << "\nTotal Milk Collected: "
-             << cowMilk + buffaloMilk << " litres";
-        cout << "\nTotal Payment Payable: Rs. " << totalPayment;
-        cout << "\n-----------------------------------------------------\n";
-    }
-
-    // Display overall cooperative summary
-    void cooperativeSummary() const
-    {
-        double totalMilk = 0.0;
-        double totalPayment = 0.0;
-
-        for (int i = 0; i < farmerCount; i++)
-        {
-            totalMilk += farmers[i].totalMilk;
-            totalPayment += farmers[i].totalPayment;
-        }
-
-        cout << fixed << setprecision(2);
-
-        cout << "\n------------- COOPERATIVE SUMMARY -------------";
-        cout << "\nRegistered Farmers: " << farmerCount;
-        cout << "\nMilk Collection Records: " << collectionCount;
-        cout << "\nTotal Milk Supplied: " << totalMilk << " litres";
-        cout << "\nTotal Payment Payable: Rs. " << totalPayment;
-        cout << "\n------------------------------------------------\n";
-    }
-
-    // Main menu
+    // MAIN MENU
     void run()
     {
-        int choice;
+        int ch;
 
         do
         {
-            cout << "\n================================================";
-            cout << "\n       DAIRY COOPERATIVE PAYMENT CALCULATOR";
-            cout << "\n================================================";
-            cout << "\n1. Register New Farmer";
-            cout << "\n2. View Farmer Details and Delivery History";
+            cout << "\n===== DAIRY COOPERATIVE PAYMENT CALCULATOR =====";
+            cout << "\n1. Register Farmer";
+            cout << "\n2. View Farmer";
             cout << "\n3. Display All Farmers";
             cout << "\n4. Record Milk Collection";
-            cout << "\n5. Display All Milk Collections";
-            cout << "\n6. Farmer-wise Payment Summary";
-            cout << "\n7. Daily Collection Summary";
-            cout << "\n8. Overall Cooperative Summary";
-            cout << "\n9. Update Farmer Details";
+            cout << "\n5. Display Collections";
+            cout << "\n6. Update Farmer";
+            cout << "\n7. Delete Farmer";
+            cout << "\n8. Cooperative Summary";
             cout << "\n0. Exit";
-            cout << "\n\nEnter your choice: ";
+            cout << "\nEnter Choice: ";
 
-            if (!(cin >> choice))
+            if (!(cin >> ch))
             {
-                cout << "\nInvalid input! Enter a number.\n";
-
+                cout << "\nInvalid input!\n";
                 cin.clear();
                 cin.ignore(numeric_limits<streamsize>::max(), '\n');
-
                 continue;
             }
 
-            switch (choice)
+            switch (ch)
             {
-                case 1:
-                    addFarmer();
-                    break;
-
-                case 2:
-                    viewFarmer();
-                    break;
-
-                case 3:
-                    displayAllFarmers();
-                    break;
-
-                case 4:
-                    addMilkCollection();
-                    break;
-
-                case 5:
-                    displayAllCollections();
-                    break;
-
-                case 6:
-                    farmerPaymentSummary();
-                    break;
-
-                case 7:
-                    dailyCollectionSummary();
-                    break;
-
-                case 8:
-                    cooperativeSummary();
-                    break;
-
-                case 9:
-                    updateFarmer();
-                    break;
-
-                case 0:
-                    cout << "\nThank you for using Dairy Cooperative Payment Calculator!\n";
-                    break;
-
-                default:
-                    cout << "\nInvalid choice! Try again.\n";
+                case 1: addFarmer(); break;
+                case 2: viewFarmer(); break;
+                case 3: displayFarmers(); break;
+                case 4: addCollection(); break;
+                case 5: displayCollections(); break;
+                case 6: updateFarmer(); break;
+                case 7: deleteFarmer(); break;
+                case 8: summary(); break;
+                case 0: cout << "\nThank you!\n"; break;
+                default: cout << "\nInvalid choice!\n";
             }
 
-        } while (choice != 0);
+        } while (ch != 0);
     }
 };
 
 
-// ======================================================
-// MAIN FUNCTION
-// ======================================================
-
 int main()
 {
     DairyCooperative dairy;
-
     dairy.run();
-
     return 0;
 }
